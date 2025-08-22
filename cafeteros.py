@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS fincas (
     recolectores INTEGER,
     tiempo TEXT,
     observaciones TEXT,
-    imagen BLOB
+    imagen BLOB,
+    telefono TEXT
 )
 """)
 conn.commit()
@@ -41,6 +42,27 @@ def blob_to_image(blob):
     if blob:
         return Image.open(io.BytesIO(blob))
     return None
+
+# --- Función para generar enlace de WhatsApp ---
+def generar_enlace_whatsapp(telefono, nombre_finca, municipio, departamento):
+    if not telefono:
+        return None
+    
+    # Limpiar el número de teléfono (quitar espacios, guiones, etc.)
+    telefono_limpio = ''.join(filter(str.isdigit, telefono))
+    
+    # Agregar código de país si no lo tiene (asumiendo Colombia +57)
+    if not telefono_limpio.startswith('57') and len(telefono_limpio) == 10:
+        telefono_limpio = '57' + telefono_limpio
+    
+    # Mensaje predefinido
+    mensaje = f"Hola! Vi tu finca '{nombre_finca}' en {municipio}, {departamento} en RecolecBot. Me interesa trabajar como recolector de café. ¿Podríamos conversar?"
+    
+    # Codificar el mensaje para URL
+    import urllib.parse
+    mensaje_codificado = urllib.parse.quote(mensaje)
+    
+    return f"https://wa.me/{telefono_limpio}?text={mensaje_codificado}"
 
 # --- Interfaz principal ---
 
@@ -80,6 +102,7 @@ if rol == "Propietario":
             departamento = st.text_input("Departamento")
             tiempo = st.text_input("¿Tiempo estimado de cosecha?")
         
+        telefono = st.text_input("📱 Número de WhatsApp", placeholder="Ej: 3001234567 o +57 300 123 4567")
         observaciones = st.text_area("Observaciones adicionales")
         imagen = st.file_uploader("Subir imagen de la finca", type=["jpg", "jpeg", "png"])
 
@@ -88,9 +111,9 @@ if rol == "Propietario":
                 imagen_blob = image_to_blob(imagen)
                 cursor.execute("""
                     INSERT INTO fincas (nombre, hectareas, cafe_sembrado, municipio, departamento,
-                    recolectores, tiempo, observaciones, imagen)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, (nombre, hectareas, cafe, municipio, departamento, recolectores, tiempo, observaciones, imagen_blob))
+                    recolectores, tiempo, observaciones, imagen, telefono)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (nombre, hectareas, cafe, municipio, departamento, recolectores, tiempo, observaciones, imagen_blob, telefono))
                 conn.commit()
                 st.success("✅ ¡Finca registrada con éxito!")
             else:
@@ -104,7 +127,7 @@ else:
 
     if filtro_mpio:
         query = """
-        SELECT nombre, municipio, departamento, recolectores, tiempo, observaciones, imagen
+        SELECT nombre, municipio, departamento, recolectores, tiempo, observaciones, imagen, telefono
         FROM fincas
         WHERE LOWER(municipio) LIKE LOWER(?) OR LOWER(departamento) LIKE LOWER(?)
         """
@@ -123,6 +146,15 @@ else:
                         st.write(f"**Tiempo estimado:** {finca[4]}")
                         if finca[5]:
                             st.caption(f"Observaciones: {finca[5]}")
+                        
+                        # Botón de contacto por WhatsApp
+                        if finca[7]:  # Si tiene teléfono
+                            enlace_whatsapp = generar_enlace_whatsapp(finca[7], finca[0], finca[1], finca[2])
+                            if enlace_whatsapp:
+                                st.markdown(f'<a href="{enlace_whatsapp}" target="_blank"><button style="background-color: #25D366; color: white; border: none; padding: 8px 16px; border-radius: 5px; cursor: pointer; font-weight: bold;">📱 Contactar por WhatsApp</button></a>', unsafe_allow_html=True)
+                        else:
+                            st.caption("📱 Sin número de contacto disponible")
+                            
                     if finca[6]:
                         with col2:
                             st.image(blob_to_image(finca[6]))
